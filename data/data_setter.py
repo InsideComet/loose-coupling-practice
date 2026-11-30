@@ -53,7 +53,7 @@ class DataSetterConfig:
 
 class DataSetter:
 
-    def __init__(self, data_setter_config: DataSetterConfig):
+    def __init__(self, data_setter_config: DataSetterConfig | None):
         self.data_setter_config = data_setter_config
 
     def load_raw_labels(self, chexpert_labels_path: str) -> pd.DataFrame:

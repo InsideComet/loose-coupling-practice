@@ -61,15 +61,24 @@ class TestDataSetter:
     def setUp(self):
         self.data_setter = DataSetter(data_setter_config=None)
         self.chexpert_label_list = _LABEL["chexpert_label_list"]
-        self.raw_labels = self.data_setter.load_raw_labels(_PATH["chexpert_labels_path"])
+        self.chexpert_labels_path = _PATH["chexpert_labels_path"]
         self.images_dir = _PATH["images"]
-        self.preprocessed_labels = self.data_setter.preprocess_labels(
-            self.raw_labels, str(self.images_dir), self.chexpert_label_list
-        )
         self.seed = _ENVIRONMENT["seed"]
         self.image_test_transform = _IMAGE["test_transform"]
         self.batch_size = _TEST_MODEL["batch_size"]
         self.num_workers = _TEST_MODEL["num_workers"]
+
+        self.raw_labels = self.data_setter.load_raw_labels(
+            chexpert_labels_path=self.chexpert_labels_path
+        )
+        self.preprocessed_labels = self.data_setter.preprocess_labels(
+            labels=self.raw_labels,
+            images_dir=str(self.images_dir),
+            chexpert_label_list=self.chexpert_label_list,
+        )
+        self.loader_test_labels = self.data_setter.split_labels(
+            self.preprocessed_labels, self.seed
+        )["test_labels"]
 
     def test_load_with_preprocess_labels(self):
         # Check column list and order.
@@ -83,8 +92,8 @@ class TestDataSetter:
         }
         for label in self.chexpert_label_list:
             correct_data_type[label] = "float"
-        for column, dtype in correct_data_type.items():
-            assert self.preprocessed_labels[column].dtype == dtype
+        for column, _dtype in correct_data_type.items():
+            assert self.preprocessed_labels[column].dtype == _dtype
 
         # Check can read image usually. If can't, occurr error by basic python system
         for image_path in self.preprocessed_labels["image_path"][:10]: # Too long to check all images
@@ -92,19 +101,23 @@ class TestDataSetter:
                 image.convert("RGB")
 
     def test_split_labels(self):
-        labels_set = self.data_setter.split_labels(self.preprocessed_labels, self.seed)
+        labels_set = self.data_setter.split_labels(
+            labels=self.preprocessed_labels, seed=self.seed
+        )
 
         train_labels = labels_set["train_labels"]
         validation_labels = labels_set["validation_labels"]
         test_labels = labels_set["test_labels"]
 
-        # Check data point numbers
-        assert len(self.raw_labels) == (
+        # Check data point numbers with preprocessed labels not raw labels
+        # * If some datapoints was deleted in preprocess step and use raw labels,
+        #   it is not valid compare because labels were splited with preprocessed labels.
+        assert len(self.preprocessed_labels) == (
             len(train_labels) + len(validation_labels) + len(test_labels)
         )
 
         # Check subject_id seperation
-        all_ids = self.raw_labels["subject_id"].unique().tolist()
+        all_ids = self.preprocessed_labels["subject_id"].unique().tolist()
 
         train_ids = train_labels["subject_id"].unique().tolist()
         validation_ids = validation_labels["subject_id"].unique().tolist()
@@ -125,28 +138,24 @@ class TestDataSetter:
         validation_subject_id_numbers = len(validation_ids)
         test_subject_id_numbers = len(test_ids)
 
-        tolerance = 1e-2
+        tolerance = 1e-2 # this necessary because data was splitted with ratio.
         assert abs(train_subject_id_numbers / subject_id_numbers - 0.6) < tolerance
         assert abs(validation_subject_id_numbers / subject_id_numbers - 0.2) < tolerance
         assert abs(test_subject_id_numbers / subject_id_numbers - 0.2) < tolerance
 
     def test_get_data_loader(self):
-        test_batch_size = self.batch_size
-        test_labels = self.data_setter.split_labels(
-            self.preprocessed_labels, self.seed
-        )["test_labels"]
-        test_dataloader = self.data_setter.get_data_loader(
-            labels=test_labels, 
+        test_loader = self.data_setter.get_data_loader(
+            labels=self.loader_test_labels, 
             chexpert_label_list=self.chexpert_label_list, 
             image_transform=self.image_test_transform, 
             batch_size=self.batch_size, 
             num_workers=self.num_workers, 
         )
-        assert len(test_labels) == len(test_dataloader.dataset)
+        assert len(self.loader_test_labels) == len(test_loader.dataset)
 
         images: torch.Tensor
-        self.raw_labels: torch.Tensor
-        images, self.raw_labels = next(iter(test_dataloader))
-        assert images.shape == (test_batch_size, 3, 384, 384)
-        assert self.raw_labels.shape == (test_batch_size, len(self.chexpert_label_list))
-        assert self.raw_labels[0].dtype == torch.float32
+        labels: torch.Tensor
+        images, labels = next(iter(test_loader))
+        assert images.shape == (self.batch_size, 3, 384, 384)
+        assert labels.shape == (self.batch_size, len(self.chexpert_label_list))
+        assert labels[0].dtype == torch.float32
