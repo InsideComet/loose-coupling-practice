@@ -37,3 +37,5 @@ This repository was created to practice loose coupling in the system.
 
 모델 학습과 평가와 관련된 작업은 이하의 과정을 거친다. 
 > 모델 warm up → model training → model evaluating
+
+기본적으로 학습과 평가 사이에는 모델 파라미터를 저장하고 불러오는 과정을 거친다. 단, warm up과 training에서, training은 모델 파라미터를 로드하는 과정이 없다. 이 점을 유의하라. 

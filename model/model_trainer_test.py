@@ -1,3 +1,5 @@
+import gc
+
 from config import Config
 from data.data_setter import DataSetter
 from data.data_setter import DataSetterConfig
@@ -62,7 +64,7 @@ def model_trainer_config_set():
             model_name=TEST_MODEL_NAME, 
             weight_decay=weight_decay, 
             warm_up=warm_up, 
-            train_labels=train_loader.dataset.table, 
+            train_labels=train_loader.dataset.table, # Approach to table of CustomDataset
             chexpert_label_list=chexpert_label_list, 
             epochs=training_epochs, 
             minimum_scheduler_learning_rate=minimum_scheduler_learning_rate, 
@@ -95,9 +97,18 @@ class TestModelTrainer:
 
     @pytest.fixture(autouse=True)
     def setUp(self, model_trainer_config_set):
+
+        self.training_setter = TrainingSetter(training_setter_config=None)
         self.model_trainer = ModelTrainer(
             ModelTrainerConfig(**model_trainer_config_set)
         )
+        self.batch_size = _TEST_MODEL["batch_size"]
+        self.model_name = "convnext_base"
+        self.chexpert_label_list = _LABEL["chexpert_label_list"]
+        self.num_classes = len(self.chexpert_label_list)
+        self.model_parameter_path = model_trainer_config_set["model_parameter_path"]
+        self.device = model_trainer_config_set["device"]
+        self.test_loader = model_trainer_config_set["test_loader"]
 
     # def test_warm_up_model(self):
     #     pass
@@ -115,31 +126,27 @@ class TestModelTrainer:
         images: torch.Tensor
         labels: torch.Tensor
         images, labels = next(iter(model_input))
-        assert images.shape == (_TEST_MODEL["batch_size"], 3, 384, 384)
-        assert labels.shape == (
-            _TEST_MODEL["batch_size"], len(_LABEL["chexpert_label_list"])
-        )
-        assert labels[0].dtype == torch.float32
+        assert images.shape == (self.batch_size, 3, 384, 384)
+        assert labels.shape == (self.batch_size, self.num_classes)
+        assert labels[0].dtype == torch.float32 # Check __getitem__ in CustomDataset
 
-        self.model_trainer.warm_up_model(**self.model_trainer.warm_up_model_config)
-        self.model_trainer.train_model(**self.model_trainer.train_model_config)
-        self.model_trainer.evaluate_model(**self.model_trainer.evaluate_model_config)
+        # To generate model parameter file on pre-defined and test below functions
+        # - warm_up_model, train_mode, evaluate_model
+        self.model_trainer.work()
 
-        model: CustomModel
-        model = self.model_trainer.evaluate_model_config["model"]
-        model_parameter_path = self.model_trainer.evaluate_model_config["model_parameter_path"]
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        model = self.training_setter.select_model(self.model_name, self.num_classes)
+        model_parameter_path = self.model_parameter_path
         model.load_state_dict(torch.load(model_parameter_path))
 
-        device = self.model_trainer.evaluate_model_config["device"]
-        test_loader = self.model_trainer.evaluate_model_config["test_loader"]
-
+        model.to(self.device)
         model.eval()
-        images, labels = next(iter(test_loader))
-        images = images.to(device, non_blocking=True)
-        labels = labels.to(device, non_blocking=True) 
+        images, labels = next(iter(self.test_loader))
+        images = images.to(self.device, non_blocking=True)
+        labels = labels.to(self.device, non_blocking=True) 
 
         model_output: torch.Tensor
         model_output = model(images)
-        batch_size = _TEST_MODEL["batch_size"]
-        n_classes = len(_LABEL["chexpert_label_list"])
-        assert model_output.shape == (batch_size, n_classes)
+        assert model_output.shape == (self.batch_size, self.num_classes)

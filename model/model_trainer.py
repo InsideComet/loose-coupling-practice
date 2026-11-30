@@ -29,39 +29,39 @@ class ModelTrainerConfig:
 class ModelTrainer:
 
     def __init__(self, model_trainer_config: ModelTrainerConfig):
-        model = model_trainer_config.model
-        device = model_trainer_config.device
-        model_parameter_path = model_trainer_config.model_parameter_path
-        chexpert_label_list = model_trainer_config.chexpert_label_list
+        _model = model_trainer_config.model
+        _device = model_trainer_config.device
+        _model_parameter_path = model_trainer_config.model_parameter_path
+        _chexpert_label_list = model_trainer_config.chexpert_label_list
 
         self.warm_up_model_config = {
-            "model": model, 
-            "device": device, 
+            "model": _model, 
+            "device": _device, 
             "train_loader": model_trainer_config.train_loader, 
             "criterion": model_trainer_config.criterion, 
             "optimizer": model_trainer_config.optimizer, 
             "epochs": model_trainer_config.warm_up_epochs, 
-            "model_parameter_path": model_parameter_path, 
+            "model_parameter_path": _model_parameter_path, 
         }
         self.train_model_config = {
-            "model": model, 
-            "device": device, 
+            "model": _model, 
+            "device": _device, 
             "train_loader": model_trainer_config.train_loader, 
             "validation_loader": model_trainer_config.validation_loader, 
             "criterion": model_trainer_config.criterion, 
             "optimizer": model_trainer_config.optimizer, 
             "epochs": model_trainer_config.training_epochs, 
-            "model_parameter_path": model_parameter_path, 
-            "chexpert_label_list": chexpert_label_list, 
+            "model_parameter_path": _model_parameter_path, 
+            "chexpert_label_list": _chexpert_label_list, 
             "scheduler": model_trainer_config.scheduler, 
         }
         self.evaluate_model_config = {
-            "model": model,
-            "device": device,
+            "model": _model,
+            "device": _device,
             "test_loader": model_trainer_config.test_loader,
             "criterion": model_trainer_config.criterion,
-            "model_parameter_path": model_parameter_path,
-            "chexpert_label_list": chexpert_label_list,
+            "model_parameter_path": _model_parameter_path,
+            "chexpert_label_list": _chexpert_label_list,
         }
 
     def warm_up_model(
@@ -192,8 +192,8 @@ class ModelTrainer:
         _, class_aurocs, class_auprcs = self._evaluate_per_epoch(
             model, device, test_loader, criterion, result="none"
         ) 
-        auroc = np.mean(class_aurocs) if len(class_aurocs) > 0 else np.nan
-        auprc = np.mean(class_auprcs) if len(class_auprcs) > 0 else np.nan
+        auroc = np.nanmean(class_aurocs) if len(class_aurocs) > 0 else np.nan
+        auprc = np.nanmean(class_auprcs) if len(class_auprcs) > 0 else np.nan
 
         print(f"| auroc: {auroc:.4f} | auprc: {auprc:.4f} |")
         print(f"# AUROC")
@@ -257,30 +257,38 @@ class ModelTrainer:
             class_labels = all_labels[:, i]
             class_probs = all_probs[:, i]
 
+            # 이후 작업을 위해, class_auroc와 class_cuprc는 반드시 n_classes 길이여야 함. 
+            # → if 문단 매우 중요
             valid_mask = (class_labels != -1) & (~np.isnan(class_labels))
             if np.sum(valid_mask) == 0:
+                class_aurocs.append(np.nan)
+                class_auprcs.append(np.nan)
                 continue
 
             y_true = class_labels[valid_mask]
             y_prob = class_probs[valid_mask]
 
-            if len(np.unique(y_true)) > 1:
+            if len(np.unique(y_true)) > 1: # Prerequisites of AUROC
                 try:
                     class_aurocs.append(roc_auc_score(y_true, y_prob))
                 except Exception as e:
                     print(f"Warning: Class {i} AUROC calculation error: {e}")
+            else:
+                class_aurocs.append(np.nan)
             
-            if np.sum(y_true == 1) > 0:
+            if np.sum(y_true == 1) > 0: # Prerequisites of AUPRC
                 try:
                     class_auprcs.append(average_precision_score(y_true, y_prob))
                 except Exception as e:
                     print(f"Warning: Class {i} AUPRC calculation error: {e}")
+            else:
+                class_auprcs.append(np.nan)
 
         result = result.lower()
         average_loss = total_loss / total_valid
         if result == "mean":
-            auroc_macro = np.mean(class_aurocs) if len(class_aurocs) > 0 else np.nan
-            auprc_macro = np.mean(class_auprcs) if len(class_auprcs) > 0 else np.nan
+            auroc_macro = np.nanmean(class_aurocs) if len(class_aurocs) > 0 else np.nan
+            auprc_macro = np.nanmean(class_auprcs) if len(class_auprcs) > 0 else np.nan
             return average_loss, auroc_macro, auprc_macro
         elif result == "none":
             return average_loss, class_aurocs, class_auprcs

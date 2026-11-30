@@ -163,8 +163,8 @@ class DataSetter:
             "chexpert_label_list": self.data_setter_config.chexpert_label_list, 
         }
         labels = self.preprocess_labels(**preprocess_labels_config)
-        if test:
-            labels = labels.iloc[:100]
+        if test: # small dataset isn't valid (will check batch size in model trainer test)
+            labels = labels.iloc[:1000]
 
         split_labels_config = {
             "labels": labels, 
