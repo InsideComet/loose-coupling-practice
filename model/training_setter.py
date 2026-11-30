@@ -25,7 +25,7 @@ class TrainingSetterConfig:
 
 class TrainingSetter:
 
-    def __init__(self, training_setter_config: TrainingSetterConfig):
+    def __init__(self, training_setter_config: TrainingSetterConfig | None):
         self.training_setter_config = training_setter_config
 
     def select_model(self, model_name: str, num_classes: int) -> CustomModel:
@@ -43,7 +43,7 @@ class TrainingSetter:
 
     def get_optimizer(
         self, model: CustomModel, weight_decay: float, warm_up: bool
-    ) -> torch.optim.Optimizer:
+    ) -> torch.optim.AdamW:
         return torch.optim.AdamW(
             params=self._set_param_groups(model, warm_up), 
             weight_decay=weight_decay,
@@ -82,7 +82,7 @@ class TrainingSetter:
         optimizer: torch.optim.Optimizer, 
         epochs: int, 
         minimum_scheduler_learning_rate: float,
-    ) -> torch.optim.lr_scheduler:
+    ) -> torch.optim.lr_scheduler.CosineAnnealingLR:
         return torch.optim.lr_scheduler.CosineAnnealingLR(
             optimizer, T_max=epochs, eta_min=minimum_scheduler_learning_rate
         )

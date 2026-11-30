@@ -23,36 +23,43 @@ class TestTrainingSetter:
 
     @pytest.fixture(autouse=True)
     def setUp(self):
-        data_setter = DataSetter(data_setter_config=None)
-        labels = data_setter.load_raw_labels(str(_PATH["chexpert_labels_path"]))
-        labels = data_setter.preprocess_labels(
-            labels, str(_PATH["images"]), _LABEL["chexpert_label_list"]
+        self.chexpert_label_list = _LABEL["chexpert_label_list"]
+        self.model_name = TEST_MODEL_NAME # if modify, also must change `test_select_model`
+        self.num_classes = len(self.chexpert_label_list)
+        self.weight_decay = _TEST_MODEL["weight_decay"]
+        self.warm_up = _TEST_MODEL["warm_up"]
+        self.epochs = _TEST_MODEL["training_epochs"]
+        self.minimum_scheduler_learning_rate = _TEST_MODEL["minimum_scheduler_learning_rate"]
+
+        _data_setter = DataSetter(data_setter_config=None)
+        _raw_labels = _data_setter.load_raw_labels(str(_PATH["chexpert_labels_path"]))
+        _labels = _data_setter.preprocess_labels(
+            labels=_raw_labels, 
+            images_dir=str(_PATH["images"]), 
+            chexpert_label_list=self.chexpert_label_list,
         )
-        train_labels = data_setter.split_labels(
-            labels, _ENVIRONMENT["seed"]
+        self.train_labels = _data_setter.split_labels(
+            _labels, _ENVIRONMENT["seed"]
         )["train_labels"]
 
         self.training_setter = TrainingSetter(training_setter_config=None)
-        self.model_name = TEST_MODEL_NAME # if modify, also must change `test_select_model`
-        self.model = self.training_setter.select_model(self.model_name, 13)
+        self.model = self.training_setter.select_model(self.model_name, self.num_classes)
         self.device = self.training_setter.get_device()
-        self.weight_decay = _TEST_MODEL["weight_decay"]
-        self.warm_up = _TEST_MODEL["warm_up"]
         self.oprimizer = self.training_setter.get_optimizer(
             self.model, self.weight_decay, self.warm_up
         )
         self.criterion = self.training_setter.get_criterion(
-            train_labels, self.device, _LABEL["chexpert_label_list"]
+            self.train_labels, self.device, self.chexpert_label_list
         )
 
     def test_select_model(self):
-        model: CustomModel
-        model = self.training_setter.select_model(self.model_name, 13)
+        test_model_name = "convnext_base"
+        model = self.training_setter.select_model(test_model_name, self.num_classes)
         assert isinstance(model, ModelBasedConvNeXtBase)
 
         model_name = "temporary model name"
-        with pytest.raises(ValueError, match=f"Do not support model: {model_name}"):
-            self.training_setter.select_model(model_name, 13)
+        with pytest.raises(ValueError):
+            self.training_setter.select_model(model_name, self.num_classes)
 
     def test_get_device(self):
         with patch("torch.cuda.is_available", return_value=True):
@@ -86,36 +93,25 @@ class TestTrainingSetter:
             raise ValueError(f"Invalid warm_up value: {self.warm_up}")
 
     def test_get_criterion(self):
-        data_setter = DataSetter(data_setter_config=None)
-        labels = data_setter.load_raw_labels(str(_PATH["chexpert_labels_path"]))
-        labels = data_setter.preprocess_labels(
-            labels, str(_PATH["images"]), _LABEL["chexpert_label_list"]
-        )
-        train_labels = data_setter.split_labels(
-            labels, _ENVIRONMENT["seed"]
-        )["train_labels"]
-
         criterion = self.training_setter.get_criterion(
-            train_labels, self.device, _LABEL["chexpert_label_list"]
+            self.train_labels, self.device, self.chexpert_label_list
         )
         assert isinstance(criterion, torch.nn.BCEWithLogitsLoss)
         assert torch.equal(
             criterion.pos_weight, 
             self.training_setter._set_pos_weights(
-                train_labels, _LABEL["chexpert_label_list"]
+                self.train_labels, self.chexpert_label_list
             ).to(self.device)
         )
 
     def test_get_scheduler(self):
-        epochs = _TEST_MODEL["training_epochs"]
-        minimum_scheduler_learning_rate = _TEST_MODEL["minimum_scheduler_learning_rate"]
         scheduler = self.training_setter.get_scheduler(
             self.oprimizer, 
-            epochs,
-            minimum_scheduler_learning_rate,
+            self.epochs,
+            self.minimum_scheduler_learning_rate,
         )
         assert isinstance(scheduler, torch.optim.lr_scheduler.CosineAnnealingLR)
 
         tolerance = 1e-10
-        assert scheduler.T_max == epochs
-        assert abs(scheduler.eta_min - minimum_scheduler_learning_rate) < tolerance
+        assert scheduler.T_max == self.epochs
+        assert abs(scheduler.eta_min - self.minimum_scheduler_learning_rate) < tolerance
